@@ -24,6 +24,10 @@
     "growth_max": 10.0,
     "priority_threshold": 20.0,
     "valid_threshold": 15.0,
+    "debt_ratio_bonus": {
+      "max_ratio": 50.0,
+      "bonus": 0.0
+    },
     "pbr_thresholds": [
       { "max": 0.5,  "score": 5.0 },
       { "max": 0.8,  "score": 4.0 },
