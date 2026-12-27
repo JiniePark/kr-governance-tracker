@@ -51,25 +51,46 @@ def send_email_if_configured(subject: str, md_body: str, dry_run: bool) -> bool:
     if dry_run:
         print("[DRY_RUN] Email sending skipped.")
         return False
-    smtp_email = os.getenv("SMTP_EMAIL", "").strip()
-    smtp_pass = os.getenv("SMTP_APP_PASS", "").strip()
-    receiver = os.getenv("RECEIVER_EMAIL", smtp_email).strip()
+
+    smtp_email = (os.getenv("SMTP_EMAIL") or os.getenv("NAVER_EMAIL") or "").strip()
+    smtp_pass = (os.getenv("SMTP_APP_PASS") or os.getenv("NAVER_APP_PASS") or "").replace(" ", "").strip()
+    receiver = (os.getenv("RECEIVER_EMAIL") or smtp_email).strip()
+
     if not smtp_email or not smtp_pass or not receiver:
         print("[INFO] SMTP secrets not configured; skipping email.")
         return False
 
-    host = "smtp.naver.com" if "naver.com" in smtp_email else "smtp.gmail.com"
+    host = "smtp.naver.com" if "naver.com" in smtp_email.lower() else "smtp.gmail.com"
     msg = MIMEMultipart("alternative")
     msg["Subject"] = subject
     msg["From"] = smtp_email
     msg["To"] = receiver
     msg.attach(MIMEText(md_body, "plain", "utf-8"))
 
-    with smtplib.SMTP_SSL(host, 465, timeout=20) as server:
-        server.login(smtp_email, smtp_pass)
-        server.sendmail(smtp_email, [receiver], msg.as_string())
-    print(f"[OK] Email sent to {receiver}")
-    return True
+    # 1순위: 465 SSL -> 2순위: 587 STARTTLS 자동 폴백
+    last_err = None
+    for port in (465, 587):
+        try:
+            print(f"[SMTP] Trying {host}:{port} as {smtp_email} (pass_len={len(smtp_pass)})")
+            if port == 465:
+                with smtplib.SMTP_SSL(host, port, timeout=20) as server:
+                    server.ehlo()
+                    server.login(smtp_email, smtp_pass)
+                    server.sendmail(smtp_email, [receiver], msg.as_string())
+            else:
+                with smtplib.SMTP(host, port, timeout=20) as server:
+                    server.ehlo()
+                    server.starttls()
+                    server.ehlo()
+                    server.login(smtp_email, smtp_pass)
+                    server.sendmail(smtp_email, [receiver], msg.as_string())
+            print(f"[OK] Email sent to {receiver} via {host}:{port}")
+            return True
+        except Exception as e:
+            last_err = e
+            print(f"[WARN] {host}:{port} failed: {type(e).__name__}: {e}")
+
+    raise RuntimeError(f"SMTP 발송 실패 ({host}): {last_err}")
 
 
 def build_markdown_report(mode: str, now_kst: str, results: List[Dict[str, Any]], promoted: List[Dict[str, Any]]) -> str:
