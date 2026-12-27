@@ -1,11 +1,13 @@
 import argparse
+import html
 import json
 import os
 import smtplib
 from datetime import datetime, timedelta, timezone
+from email.header import Header
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
-from typing import Dict, Any, List
+from typing import Any, Dict, List, Optional
 
 from scoring_engine import score_stock_30, classify_cluster_promotion
 from dart_collector import load_corp_map, fetch_kr_realtime, fetch_dart_recent
@@ -20,6 +22,14 @@ EVENTS_LOG_PATH = os.path.join(ROOT_DIR, "data", "history", "dart_events.jsonl")
 SCORE_LOG_PATH = os.path.join(ROOT_DIR, "data", "history", "score_history.jsonl")
 DAILY_REPORT_DIR = os.path.join(ROOT_DIR, "reports", "daily")
 LATEST_SIGNALS_PATH = os.path.join(ROOT_DIR, "reports", "latest_signals.json")
+
+TIER_COLORS = {
+    1: "#1e3a8a",  # 진파랑
+    2: "#0f766e",  # 청록
+    3: "#5b21b6",  # 보라
+    4: "#b45309",  # 주황갈색
+    5: "#334155",  # 슬레이트
+}
 
 
 def load_json(path: str, default: Any):
@@ -47,7 +57,24 @@ def append_jsonl(path: str, rows: List[Dict[str, Any]]):
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
 
 
-def send_email_if_configured(subject: str, md_body: str, dry_run: bool) -> bool:
+def _fmt_num(val: Any, suffix: str = "", decimals: int = 2) -> str:
+    if val is None or val == "" or str(val).upper() == "N/A":
+        return "N/A"
+    try:
+        num = float(str(val).replace(",", ""))
+        if decimals == 0:
+            return f"{int(round(num)):,}{suffix}"
+        return f"{num:,.{decimals}f}{suffix}"
+    except (TypeError, ValueError):
+        return str(val)
+
+
+def send_email_if_configured(
+    subject: str,
+    md_body: str,
+    dry_run: bool,
+    html_body: Optional[str] = None,
+) -> bool:
     if dry_run:
         print("[DRY_RUN] Email sending skipped.")
         return False
@@ -62,10 +89,12 @@ def send_email_if_configured(subject: str, md_body: str, dry_run: bool) -> bool:
 
     host = "smtp.naver.com" if "naver.com" in smtp_email.lower() else "smtp.gmail.com"
     msg = MIMEMultipart("alternative")
-    msg["Subject"] = subject
+    msg["Subject"] = Header(subject, "utf-8")
     msg["From"] = smtp_email
     msg["To"] = receiver
     msg.attach(MIMEText(md_body, "plain", "utf-8"))
+    if html_body:
+        msg.attach(MIMEText(html_body, "html", "utf-8"))
 
     # 1순위: 465 SSL -> 2순위: 587 STARTTLS 자동 폴백
     last_err = None
@@ -93,7 +122,12 @@ def send_email_if_configured(subject: str, md_body: str, dry_run: bool) -> bool:
     raise RuntimeError(f"SMTP 발송 실패 ({host}): {last_err}")
 
 
-def build_markdown_report(mode: str, now_kst: str, results: List[Dict[str, Any]], promoted: List[Dict[str, Any]]) -> str:
+def build_markdown_report(
+    mode: str,
+    now_kst: str,
+    results: List[Dict[str, Any]],
+    promoted: List[Dict[str, Any]],
+) -> str:
     lines = [
         f"# KR 기업집단 지배구조 · 30점 가치평가 리포트 ({mode.upper()})",
         f"- **실행 시각:** {now_kst}",
@@ -116,10 +150,186 @@ def build_markdown_report(mode: str, now_kst: str, results: List[Dict[str, Any]]
     if promoted:
         lines += ["", "## 2. 신규 DART 공시 포착 및 1~5군 동적 승격 내역"]
         for p in promoted:
-            lines.append(f"- **{p['group_name']} / {p['name']} ({p['ticker']})**: {p['old_tier']}군 → **{p['new_tier']}군** | 사유: {', '.join(p['reasons'])}")
+            lines.append(
+                f"- **{p['group_name']} / {p['name']} ({p['ticker']})**: "
+                f"{p['old_tier']}군 → **{p['new_tier']}군** | 사유: {', '.join(p['reasons'])}"
+            )
     else:
         lines += ["", "## 2. 신규 DART 공시 포착 및 동적 승격", "- 특이 변동 없음"]
     return "\n".join(lines)
+
+
+def build_html_report(
+    mode: str,
+    now_kst: str,
+    results: List[Dict[str, Any]],
+    promoted: List[Dict[str, Any]],
+    disclosures_by_ticker: Optional[Dict[str, List[Dict[str, Any]]]] = None,
+) -> str:
+    promo_map: Dict[str, Dict[str, Any]] = {}
+    for p in promoted:
+        promo_map[p["ticker"]] = p
+
+    disc_map = disclosures_by_ticker or {}
+
+    # 상단 KPI 요약 카드 (1~5군 + 동적 승격/신규 포착)
+    kpi_tds = ""
+    for t in (1, 2, 3, 4, 5):
+        cnt = sum(1 for r in results if int(r.get("tier", 5)) == t)
+        color = TIER_COLORS[t]
+        kpi_tds += f"""
+        <td style="background-color:{color}; color:#ffffff; padding:10px 6px; border-radius:6px; text-align:center; width:16%;">
+            <div style="font-size:11px; opacity:0.95;">{t}군 기업집단</div>
+            <div style="font-size:17px; font-weight:bold; margin-top:3px;">{cnt}종목</div>
+        </td>"""
+
+    kpi_tds += f"""
+    <td style="background-color:#b91c1c; color:#ffffff; padding:10px 6px; border-radius:6px; text-align:center; width:20%;">
+        <div style="font-size:11px; opacity:0.95;">동적 승격/포착</div>
+        <div style="font-size:17px; font-weight:bold; margin-top:3px;">{len(promoted)}건</div>
+    </td>"""
+
+    # 1~5군별 컬러 헤더 테이블
+    sections_html = ""
+    for t in (1, 2, 3, 4, 5):
+        t_rows = [r for r in results if int(r.get("tier", 5)) == t]
+        t_rows.sort(key=lambda x: float(x.get("total_30") or 0.0), reverse=True)
+        color = TIER_COLORS[t]
+
+        if not t_rows:
+            tbody_html = """
+            <tr>
+                <td colspan="6" style="padding:12px; border:1px solid #cbd5e1; text-align:center; color:#64748b; background-color:#f8fafc;">
+                    당일 평가 대상 상장사 및 신규 공시 포착 내역 없음 (0종목)
+                </td>
+            </tr>"""
+            comment_html = f"{t}군 대상 종목이 집계되면 자동으로 스코어링 표가 표시됩니다."
+        else:
+            tbody_html = ""
+            top_row = t_rows[0]
+            promo_in_tier = 0
+
+            for rank, r in enumerate(t_rows, start=1):
+                tkr = str(r["ticker"]).strip()
+                name = html.escape(str(r["name"]))
+                g_name = html.escape(str(r["group_name"]))
+                naver_url = f"https://finance.naver.com/item/main.naver?code={tkr}"
+
+                p_info = promo_map.get(tkr)
+                d_list = disc_map.get(tkr, [])
+
+                if p_info or d_list:
+                    promo_in_tier += 1
+                    disc_lines = []
+                    if p_info:
+                        move_html = f"{p_info['old_tier']}군 → <b>{p_info['new_tier']}군</b>"
+                        for reason in p_info.get("reasons", []):
+                            disc_lines.append(f"<span style='color:#7e22ce; font-weight:bold;'>{html.escape(str(reason))}</span>")
+                    else:
+                        move_html = f"{t}군 유지"
+
+                    for d in d_list[:3]:
+                        rno = str(d.get("rcept_no") or "").strip()
+                        rnm = html.escape(str(d.get("report_nm") or "공시 원문"))
+                        if rno:
+                            d_url = f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={rno}"
+                            disc_lines.append(
+                                f'<a href="{d_url}" target="_blank" style="color:#0b57d0; text-decoration:none; font-weight:bold;">{rnm}</a>'
+                            )
+                        else:
+                            disc_lines.append(f"<b>{rnm}</b>")
+
+                    disc_html = "<br>".join(disc_lines) if disc_lines else "신규 공시 포착"
+                    row_bg = "#f0f7ff"
+                else:
+                    disc_html = '<span style="color:#64748b;">당일 특이 공시 없음</span>'
+                    move_html = f"{t}군 유지"
+                    row_bg = "#ffffff" if rank % 2 == 1 else "#f8fafc"
+
+                total = float(r.get("total_30") or 0.0)
+                if total >= 20.0:
+                    grade_html = '<span style="color:#15803d; font-weight:bold;">[★ 최우선 매수검토]</span>'
+                elif total >= 15.0:
+                    grade_html = '<span style="color:#0b57d0; font-weight:bold;">[○ 유효 매수검토]</span>'
+                else:
+                    grade_html = '<span style="color:#64748b; font-weight:bold;">[▲ 저득점·관망]</span>'
+
+                sig = str(r.get("signal") or "AVOID")
+                sig_color = "#b91c1c" if sig == "AVOID" else ("#15803d" if ("BUY" in sig or "STRONG" in sig) else "#0b57d0")
+
+                tbody_html += f"""
+                <tr style="background-color:{row_bg};">
+                    <td style="padding:8px; border:1px solid #cbd5e1; text-align:center; font-weight:bold;">{rank}</td>
+                    <td style="padding:8px; border:1px solid #cbd5e1; white-space:nowrap;">
+                        <span style="color:#475569; font-size:11px;">{g_name}</span><br>
+                        <a href="{naver_url}" target="_blank" style="color:#0b57d0; text-decoration:none; font-weight:bold;">{name}({html.escape(tkr)})</a>
+                    </td>
+                    <td style="padding:8px; border:1px solid #cbd5e1; white-space:nowrap; font-size:12px;">
+                        <b>{_fmt_num(r.get('price'), '원', 0)}</b><br>
+                        PER {_fmt_num(r.get('per'), 'x')} · PBR {_fmt_num(r.get('pbr'), 'x')}<br>
+                        배당 {_fmt_num(r.get('div_yield_pct'), '%')}
+                    </td>
+                    <td style="padding:8px; border:1px solid #cbd5e1; white-space:nowrap; font-size:12px;">
+                        <b>{_fmt_num(total, '/30점', 1)}</b><br>
+                        <span style="color:#475569;">가치 {_fmt_num(r.get('value_10'), '', 1)} · 배당 {_fmt_num(r.get('dividend_10'), '', 1)} · 성장 {_fmt_num(r.get('growth_10'), '', 1)}</span><br>
+                        {grade_html}
+                    </td>
+                    <td style="padding:8px; border:1px solid #cbd5e1; font-size:12px;">{disc_html}</td>
+                    <td style="padding:8px; border:1px solid #cbd5e1; text-align:center; white-space:nowrap; font-size:12px;">
+                        <span style="color:{sig_color}; font-weight:bold;">{html.escape(sig)}</span><br>
+                        <span style="color:#334155;">{move_html}</span>
+                    </td>
+                </tr>"""
+
+            comment_html = (
+                f"{t}군 최상위 종목은 <b>{html.escape(str(top_row['name']))}({html.escape(str(top_row['ticker']))})</b>"
+                f" [{_fmt_num(top_row.get('total_30'), '점', 1)} · PBR {_fmt_num(top_row.get('pbr'), 'x')} · "
+                f"배당 {_fmt_num(top_row.get('div_yield_pct'), '%')}]이며, 공시 포착/승격 {promo_in_tier}종목입니다. "
+                f"총점 15점 미만 종목은 저득점 관망(AVOID)으로 대응합니다."
+            )
+
+        sections_html += f"""
+        <div style="margin-top:20px;">
+            <div style="background-color:{color}; color:#ffffff; padding:8px 12px; border-radius:4px 4px 0 0; font-size:14px; font-weight:bold;">
+                [표 {t}] {t}군 기업집단 상장사 현황 (총 {len(t_rows)}종목)
+            </div>
+            <table style="border-collapse:collapse; width:100%; font-size:12.5px; color:#0f172a;">
+                <thead>
+                    <tr style="background-color:#f1f5f9; color:#0f172a;">
+                        <th style="padding:7px; border:1px solid #cbd5e1; width:6%;">순위</th>
+                        <th style="padding:7px; border:1px solid #cbd5e1; width:18%;">집단 · 종목명(네이버금융)</th>
+                        <th style="padding:7px; border:1px solid #cbd5e1; width:20%;">현재가 · 밸류에이션</th>
+                        <th style="padding:7px; border:1px solid #cbd5e1; width:21%;">종목점수 · 실행등급</th>
+                        <th style="padding:7px; border:1px solid #cbd5e1;">DART 공시 및 포착 사유</th>
+                        <th style="padding:7px; border:1px solid #cbd5e1; width:12%;">시그널 · 이동</th>
+                    </tr>
+                </thead>
+                <tbody>{tbody_html}</tbody>
+            </table>
+            <div style="padding:7px 10px; background-color:#f8fafc; border:1px solid #cbd5e1; border-top:none; border-left:3px solid {color}; font-size:12px; color:#334155;">
+                <b>[{t}군 점검 코멘트]</b> {comment_html}
+            </div>
+        </div>"""
+
+    return f"""<!DOCTYPE html>
+<html lang="ko">
+<head><meta charset="utf-8"></head>
+<body style="margin:0; padding:12px; background-color:#ffffff;">
+    <div style="font-family:'Malgun Gothic', Arial, sans-serif; max-width:1040px; margin:0 auto; color:#0f172a;">
+        <h2 style="margin:0 0 6px 0; color:#0f172a; border-bottom:2px solid #0f172a; padding-bottom:8px;">
+            [{html.escape(now_kst)} · {html.escape(mode.upper())}] KR 기업집단 지배구조 · 30점 가치평가 리포트
+        </h2>
+        <p style="font-size:12px; color:#475569; margin:6px 0 10px 0;">
+            종목명 클릭 → 네이버 금융 · 공시명 클릭 → DART 원문 |
+            <b>실전 필터:</b> 20점↑ 최우선 · 15점↑ 유효 · 15점 미만 관망/AVOID
+        </p>
+        <table style="width:100%; border-collapse:separate; border-spacing:5px; margin-bottom:8px;">
+            <tr>{kpi_tds}</tr>
+        </table>
+        {sections_html}
+    </div>
+</body>
+</html>"""
 
 
 def run(mode: str = "close", dry_run: bool = False) -> Dict[str, Any]:
@@ -144,6 +354,7 @@ def run(mode: str = "close", dry_run: bool = False) -> Dict[str, Any]:
     promoted: List[Dict[str, Any]] = []
     new_events: List[Dict[str, Any]] = []
     score_rows: List[Dict[str, Any]] = []
+    disclosures_by_ticker: Dict[str, List[Dict[str, Any]]] = {}
     red_flags = rules.get("promotion_rules", {}).get("red_flag_keywords", [])
 
     for g_id, g in annual.get("groups", {}).items():
@@ -158,6 +369,9 @@ def run(mode: str = "close", dry_run: bool = False) -> Dict[str, Any]:
             if dart_key and not dry_run:
                 recent_disc = fetch_dart_recent(dart_key, corp_map.get(tkr, ""), days=7)
             unseen = [d for d in recent_disc if d["rcept_no"] not in seen_rcepts]
+
+            if unseen:
+                disclosures_by_ticker[tkr] = unseen
 
             new_tier, reasons = classify_cluster_promotion(curr_tier, unseen, rules)
             if new_tier < curr_tier or reasons:
@@ -225,10 +439,15 @@ def run(mode: str = "close", dry_run: bool = False) -> Dict[str, Any]:
     append_jsonl(SCORE_LOG_PATH, score_rows)
 
     md_text = build_markdown_report(mode, now_kst, results, promoted)
+    html_text = build_html_report(mode, now_kst, results, promoted, disclosures_by_ticker)
+
     os.makedirs(DAILY_REPORT_DIR, exist_ok=True)
     report_path = os.path.join(DAILY_REPORT_DIR, f"{today_dash}_{mode}.md")
+    html_report_path = os.path.join(DAILY_REPORT_DIR, f"{today_dash}_{mode}.html")
     with open(report_path, "w", encoding="utf-8") as f:
         f.write(md_text)
+    with open(html_report_path, "w", encoding="utf-8") as f:
+        f.write(html_text)
 
     summary = {
         "updated_at": now_kst,
@@ -239,12 +458,16 @@ def run(mode: str = "close", dry_run: bool = False) -> Dict[str, Any]:
         "new_events_count": len(new_events),
         "top_signals": results[:10],
         "report_path": report_path,
+        "html_report_path": html_report_path,
     }
     save_json(LATEST_SIGNALS_PATH, summary)
 
     subject = f"[KR 지배구조 트래커] {today_dash} ({mode.upper()}) 평가 {len(results)}종목 · 승격 {len(promoted)}건"
-    send_email_if_configured(subject, md_text, dry_run=dry_run)
-    print(f"[DONE] mode={mode} evaluated={len(results)} promoted={len(promoted)} report={report_path}")
+    send_email_if_configured(subject, md_text, dry_run=dry_run, html_body=html_text)
+    print(
+        f"[DONE] mode={mode} evaluated={len(results)} promoted={len(promoted)} "
+        f"report={report_path} html={html_report_path}"
+    )
     return summary
 
 
