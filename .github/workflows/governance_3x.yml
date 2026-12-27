@@ -30,13 +30,14 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
-      - name: Run Governance Routine
+      - name: Run KR Governance Tracker
         env:
           DART_API_KEY: ${{ secrets.DART_API_KEY }}
-          SMTP_EMAIL: ${{ secrets.SMTP_EMAIL }}
-          SMTP_APP_PASS: ${{ secrets.SMTP_APP_PASS }}
+          NAVER_EMAIL: ${{ secrets.NAVER_EMAIL }}
+          NAVER_APP_PASS: ${{ secrets.NAVER_APP_PASS }}
           RECEIVER_EMAIL: ${{ secrets.RECEIVER_EMAIL }}
         run: |
+          python scripts/run_routine.py --mode close
           HOUR_UTC=$(date -u +%H)
           if [ -n "${{ github.event.inputs.mode }}" ]; then
             MODE="${{ github.event.inputs.mode }}"
