@@ -1,0 +1,61 @@
+name: KR Governance 3x Daily Tracker
+
+on:
+  schedule:
+    # 08:20 KST (23:20 UTC), 13:30 KST (04:30 UTC), 20:00 KST (11:00 UTC)
+    - cron: '20 23 * * 0-4'
+    - cron: '30 4 * * 1-5'
+    - cron: '0 11 * * 1-5'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: '실행 모드 선택 (pre / mid / close)'
+        required: true
+        default: 'close'
+      dry_run:
+        description: 'DRY RUN 여부 (true / false)'
+        required: true
+        default: 'false'
+
+jobs:
+  track:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.txt
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+      - name: Run Governance Routine
+        env:
+          DART_API_KEY: ${{ secrets.DART_API_KEY }}
+          SMTP_EMAIL: ${{ secrets.SMTP_EMAIL }}
+          SMTP_APP_PASS: ${{ secrets.SMTP_APP_PASS }}
+          RECEIVER_EMAIL: ${{ secrets.RECEIVER_EMAIL }}
+        run: |
+          HOUR_UTC=$(date -u +%H)
+          if [ -n "${{ github.event.inputs.mode }}" ]; then
+            MODE="${{ github.event.inputs.mode }}"
+          elif [ "$HOUR_UTC" -ge 22 ] || [ "$HOUR_UTC" -le 1 ]; then
+            MODE="pre"
+          elif [ "$HOUR_UTC" -le 7 ]; then
+            MODE="mid"
+          else
+            MODE="close"
+          fi
+          if [ "${{ github.event.inputs.dry_run }}" == "true" ]; then
+            python scripts/run_routine.py --mode "$MODE" --dry-run
+          else
+            python scripts/run_routine.py --mode "$MODE"
+          fi
+      - name: Commit updated history and reports
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/history/ data/state/ reports/
+          git diff --staged --quiet || git commit -m "chore: governance update $(date -u +%Y-%m-%dT%H:%M)"
+          git push
