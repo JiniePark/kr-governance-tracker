@@ -17,7 +17,23 @@
     "priority_threshold": 20.0,
     "valid_threshold": 15.0
   },
+  "scoring_30": {
+    "max_score": 30.0,
+    "value_max": 10.0,
+    "dividend_max": 10.0,
+    "growth_max": 10.0,
+    "priority_threshold": 20.0,
+    "valid_threshold": 15.0
+  },
   "promotion_rules": {
+    "tier1_keywords": [
+      "공개매수",
+      "주식소각",
+      "소각",
+      "자기주식취득",
+      "기업가치제고",
+      "밸류업"
+    ],
     "positive_keywords": [
       "공개매수",
       "주식소각",
