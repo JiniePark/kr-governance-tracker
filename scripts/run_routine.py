@@ -55,7 +55,7 @@ TIER_LABELS = {
 }
 
 SESSION = requests.Session()
-SESSION.headers.update({"User-Agent": "Mozilla/5.0 (compatible; KRGovernanceTracker/2.1)"})
+SESSION.headers.update({"User-Agent": "Mozilla/5.0 (compatible; KRGovernanceTracker/2.2)"})
 
 
 # ==============================================================================
@@ -75,7 +75,6 @@ def save_json(path: str, data: Any) -> None:
 
 
 def resolve_initial_tier(group_obj: Dict[str, Any], rules: Dict[str, Any]) -> int:
-    """group_obj['rank']가 있으면 config/rules.json의 1~102위 구간 규칙을 최우선 적용."""
     rank = group_obj.get("rank")
     if rank is not None:
         try:
@@ -410,7 +409,7 @@ def send_email(subject: str, html_body: str) -> None:
 
 
 # ==============================================================================
-# 6. 메인 실행 루틴 (dry_run 호환)
+# 6. 메인 실행 루틴 (dry_run 및 테스트 요약 키 호환)
 # ==============================================================================
 def run(mode: str = "close", dry_run: bool = False) -> Dict[str, Any]:
     rules = load_json(CONFIG_PATH, {})
@@ -527,7 +526,9 @@ def run(mode: str = "close", dry_run: bool = False) -> Dict[str, Any]:
         "mode": mode,
         "dry_run": dry_run,
         "evaluated": total_evaluated,
+        "evaluated_count": total_evaluated,
         "promoted": promoted_count,
+        "promoted_count": promoted_count,
         "subject": subject,
         "report_path": out_html,
     }
