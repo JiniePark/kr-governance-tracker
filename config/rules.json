@@ -1,202 +1,42 @@
 {
-  "schema_version": "1.0",
-  "scoring_30": {
-    "value_max": 10.0,
-    "dividend_max": 10.0,
-    "growth_max": 10.0,
-    "pbr_thresholds": [
-      {
-        "max": 0.4,
-        "score": 4.0
-      },
-      {
-        "max": 0.7,
-        "score": 3.0
-      },
-      {
-        "max": 1.0,
-        "score": 2.0
-      },
-      {
-        "max": 1.5,
-        "score": 1.0
-      }
-    ],
-    "per_thresholds": [
-      {
-        "max": 6.0,
-        "score": 4.0
-      },
-      {
-        "max": 10.0,
-        "score": 3.0
-      },
-      {
-        "max": 15.0,
-        "score": 2.0
-      },
-      {
-        "max": 22.0,
-        "score": 1.0
-      }
-    ],
-    "debt_ratio_bonus": {
-      "max_debt_pct": 80.0,
-      "score": 2.0,
-      "mid_debt_pct": 150.0,
-      "mid_score": 1.0
-    },
-    "div_yield_thresholds": [
-      {
-        "min": 6.0,
-        "score": 6.0
-      },
-      {
-        "min": 4.0,
-        "score": 4.5
-      },
-      {
-        "min": 2.5,
-        "score": 3.0
-      },
-      {
-        "min": 1.0,
-        "score": 1.5
-      }
-    ],
-    "payout_ratio_sweet_spot": {
-      "min": 20.0,
-      "max": 65.0,
-      "score": 4.0,
-      "fallback_min": 10.0,
-      "fallback_max": 85.0,
-      "fallback_score": 2.5
-    },
-    "roe_thresholds": [
-      {
-        "min": 18.0,
-        "score": 5.0
-      },
-      {
-        "min": 12.0,
-        "score": 3.8
-      },
-      {
-        "min": 8.0,
-        "score": 2.5
-      },
-      {
-        "min": 4.0,
-        "score": 1.2
-      }
-    ],
-    "opm_thresholds": [
-      {
-        "min": 15.0,
-        "score": 5.0
-      },
-      {
-        "min": 10.0,
-        "score": 3.5
-      },
-      {
-        "min": 5.0,
-        "score": 2.0
-      },
-      {
-        "min": 0.0,
-        "score": 1.0
-      }
-    ]
-  },
+  "base_year": 2026,
+  "total_groups_range": "1-102",
   "clusters": {
-    "1": {
-      "name": "1군 (핵심·고촉매)",
-      "modes": [
-        "pre",
-        "mid",
-        "close"
-      ]
-    },
-    "2": {
-      "name": "2군 (지주·중복상장·승계)",
-      "modes": [
-        "pre",
-        "mid",
-        "close"
-      ]
-    },
-    "3": {
-      "name": "3군 (배당·밸류업)",
-      "modes": [
-        "pre",
-        "close"
-      ]
-    },
-    "4": {
-      "name": "4군 (수주·실적 변동)",
-      "modes": [
-        "close"
-      ]
-    },
-    "5": {
-      "name": "5군 (저활성·베이스)",
-      "modes": [
-        "close"
-      ]
-    }
+    "1": { "label": "1군 (1~10위)",   "rank_min": 1,  "rank_max": 10,  "modes": ["pre", "mid", "close"] },
+    "2": { "label": "2군 (11~30위)",  "rank_min": 11, "rank_max": 30,  "modes": ["pre", "mid", "close"] },
+    "3": { "label": "3군 (31~60위)",  "rank_min": 31, "rank_max": 60,  "modes": ["mid", "close"] },
+    "4": { "label": "4군 (61~80위)",  "rank_min": 61, "rank_max": 80,  "modes": ["close"] },
+    "5": { "label": "5군 (81~102위)", "rank_min": 81, "rank_max": 102, "modes": ["close"] }
+  },
+  "selection": {
+    "listed_only": true,
+    "require_6digit_ticker": true
+  },
+  "scoring": {
+    "max_score": 30.0,
+    "priority_threshold": 20.0,
+    "valid_threshold": 15.0
   },
   "promotion_rules": {
-    "tier1_keywords": [
+    "positive_keywords": [
       "공개매수",
       "주식소각",
-      "기업가치제고",
-      "최대주주변경",
-      "합병",
-      "분할"
-    ],
-    "tier2_keywords": [
+      "소각",
       "자기주식취득",
-      "자기주식처분",
-      "대량보유",
-      "임원ㆍ주요주주",
-      "현금ㆍ현물배당"
+      "현금ㆍ현물배당",
+      "배당",
+      "기업가치제고",
+      "밸류업"
     ],
     "red_flag_keywords": [
       "유상증자",
       "전환사채",
-      "신주인수권부사채",
       "교환사채",
-      "감자",
-      "상장폐지",
+      "신주인수권부사채",
       "관리종목",
-      "회생",
-      "파산"
-    ],
-    "momentum_keywords": [
-      "단일판매",
-      "잠정실적",
-      "매출액또는손익구조30%"
+      "상장폐지",
+      "거래정지",
+      "감자"
     ]
-  },
-  "positive_triggers": [
-    "배당",
-    "공개매수",
-    "소각",
-    "자기주식",
-    "기업가치제고",
-    "대량보유",
-    "최대주주변경",
-    "합병",
-    "분할",
-    "단일판매",
-    "잠정실적"
-  ],
-  "invalid_if_opm_negative": true,
-  "invalid_if_debt_over_pct": 150.0,
-  "score_thresholds": {
-    "strong_buy": 22.0,
-    "accumulate": 17.5,
-    "watch": 12.0
   }
 }
