@@ -55,7 +55,7 @@ TIER_LABELS = {
 }
 
 SESSION = requests.Session()
-SESSION.headers.update({"User-Agent": "Mozilla/5.0 (compatible; KRGovernanceTracker/2.0)"})
+SESSION.headers.update({"User-Agent": "Mozilla/5.0 (compatible; KRGovernanceTracker/2.1)"})
 
 
 # ==============================================================================
@@ -78,7 +78,10 @@ def resolve_initial_tier(group_obj: Dict[str, Any], rules: Dict[str, Any]) -> in
     """group_obj['rank']가 있으면 config/rules.json의 1~102위 구간 규칙을 최우선 적용."""
     rank = group_obj.get("rank")
     if rank is not None:
-        r = int(rank)
+        try:
+            r = int(rank)
+        except (ValueError, TypeError):
+            return int(group_obj.get("initial_tier", 3))
         for tier_str, cfg in rules.get("clusters", {}).items():
             if int(cfg.get("rank_min", 999)) <= r <= int(cfg.get("rank_max", -1)):
                 return int(tier_str)
@@ -207,7 +210,6 @@ def score_30_points(
     div_yield: Optional[float],
     growth_bonus: float = 0.0,
 ) -> Tuple[float, float, float, float]:
-    # 가치 (최대 10점)
     val_score = 0.0
     if pbr is not None:
         if pbr <= 0.5:
@@ -233,7 +235,6 @@ def score_30_points(
             val_score += 1.0
     val_score = min(10.0, round(val_score, 1))
 
-    # 배당 (최대 10점)
     div_score = 0.0
     if div_yield is not None and div_yield > 0:
         if div_yield >= 5.0:
@@ -250,14 +251,13 @@ def score_30_points(
             div_score = 0.5
     div_score = round(div_score, 1)
 
-    # 성장 (최대 10점)
     g_score = min(10.0, round(growth_bonus, 1))
     total = round(val_score + div_score + g_score, 1)
     return total, val_score, div_score, g_score
 
 
 def classify_signal(total: float, has_red_flag: bool, rules: Dict[str, Any]) -> Tuple[str, str]:
-    sc = rules.get("scoring", {})
+    sc = rules.get("scoring_30") or rules.get("scoring") or {}
     prio_th = float(sc.get("priority_threshold", 20.0))
     valid_th = float(sc.get("valid_threshold", 15.0))
     if has_red_flag:
@@ -270,7 +270,7 @@ def classify_signal(total: float, has_red_flag: bool, rules: Dict[str, Any]) -> 
 
 
 # ==============================================================================
-# 5. HTML 리포트 생성
+# 5. HTML 리포트 생성 및 메일 발송
 # ==============================================================================
 def _fmt_price(price: Optional[int]) -> str:
     return f"{price:,}원" if price is not None else "N/A"
@@ -410,9 +410,9 @@ def send_email(subject: str, html_body: str) -> None:
 
 
 # ==============================================================================
-# 6. 메인 실행 루틴
+# 6. 메인 실행 루틴 (dry_run 호환)
 # ==============================================================================
-def run(mode: str = "close") -> None:
+def run(mode: str = "close", dry_run: bool = False) -> Dict[str, Any]:
     rules = load_json(CONFIG_PATH, {})
     annual = load_json(ANNUAL_PATH, {"groups": {}})
     state = load_json(STATE_PATH, {"cluster_tiers": {}})
@@ -430,10 +430,10 @@ def run(mode: str = "close") -> None:
         allowed_tiers = {1, 2, 3, 4, 5}
 
     promo_cfg = rules.get("promotion_rules", {})
-    pos_kw = promo_cfg.get("positive_keywords", [])
-    red_kw = promo_cfg.get("red_flag_keywords", [])
+    pos_kw = promo_cfg.get("positive_keywords") or promo_cfg.get("tier1_keywords") or []
+    red_kw = promo_cfg.get("red_flag_keywords") or []
 
-    corp_map = get_corp_code_map()
+    corp_map = {} if dry_run else get_corp_code_map()
     tier_rows: Dict[int, List[Dict[str, Any]]] = {t: [] for t in range(1, 6)}
     promoted_count = 0
     total_evaluated = 0
@@ -453,8 +453,16 @@ def run(mode: str = "close") -> None:
             if curr_tier not in allowed_tiers:
                 continue
 
-            quote = fetch_naver_quote(tkr)
-            disclosures = fetch_today_disclosures(corp_map.get(tkr, ""), bgn_de=TODAY_STR)
+            quote = (
+                {"price": 10000, "per": 8.0, "pbr": 0.7, "div_yield": 3.0}
+                if dry_run
+                else fetch_naver_quote(tkr)
+            )
+            disclosures = (
+                []
+                if dry_run
+                else fetch_today_disclosures(corp_map.get(tkr, ""), bgn_de=TODAY_STR)
+            )
 
             has_pos = any(any(k in d["title"] for k in pos_kw) for d in disclosures)
             has_red = any(any(k in d["title"] for k in red_kw) for d in disclosures)
@@ -498,36 +506,39 @@ def run(mode: str = "close") -> None:
             })
             total_evaluated += 1
 
-    # 각 군집 내 총점 내림차순 정렬
     for t in range(1, 6):
         tier_rows[t].sort(key=lambda r: (r["total_score"], r["div_score"]), reverse=True)
 
-    # 상태 파일 저장
-    save_json(
-        STATE_PATH,
-        {
-            "updated_at": NOW_KST,
-            "mode": mode,
-            "cluster_tiers": cluster_tiers,
-        },
-    )
-
-    # HTML 리포트 저장 및 메일 발송
     html_report = build_html_report(mode, tier_rows, promoted_count, total_evaluated)
     out_html = os.path.join(REPORT_DIR, f"kr_governance_{TODAY_STR}_{mode}.html")
-    with open(out_html, "w", encoding="utf-8") as f:
-        f.write(html_report)
-
     subject = f"[KR 지배구조 트래커] {TODAY_DASH} ({mode.upper()}) 평가 {total_evaluated}종목 · 승격 {promoted_count}건"
-    print(f"[OK] 리포트 생성: {out_html} | {subject}")
-    send_email(subject, html_report)
+
+    if not dry_run:
+        save_json(
+            STATE_PATH,
+            {"updated_at": NOW_KST, "mode": mode, "cluster_tiers": cluster_tiers},
+        )
+        with open(out_html, "w", encoding="utf-8") as f:
+            f.write(html_report)
+        print(f"[OK] 리포트 생성: {out_html} | {subject}")
+        send_email(subject, html_report)
+
+    return {
+        "mode": mode,
+        "dry_run": dry_run,
+        "evaluated": total_evaluated,
+        "promoted": promoted_count,
+        "subject": subject,
+        "report_path": out_html,
+    }
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="KR 기업집단 지배구조 트래커")
     parser.add_argument("--mode", choices=["pre", "mid", "close"], default="close")
+    parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
-    run(mode=args.mode)
+    run(mode=args.mode, dry_run=args.dry_run)
 
 
 if __name__ == "__main__":
