@@ -1,10 +1,10 @@
 {
-  "updated_at": "2026-12-27 22:42:40 KST",
+  "updated_at": "2026-12-27 22:55:23 KST",
   "mode": "close",
   "dry_run": false,
   "evaluated_count": 7,
-  "promoted_count": 3,
-  "new_events_count": 36,
+  "promoted_count": 0,
+  "new_events_count": 0,
   "top_signals": [
     {
       "date": "2026-12-27",
@@ -140,5 +140,6 @@
       "flags": []
     }
   ],
-  "report_path": "/home/runner/work/kr-governance-tracker/kr-governance-tracker/reports/daily/2026-12-27_close.md"
+  "report_path": "/home/runner/work/kr-governance-tracker/kr-governance-tracker/reports/daily/2026-12-27_close.md",
+  "html_report_path": "/home/runner/work/kr-governance-tracker/kr-governance-tracker/reports/daily/2026-12-27_close.html"
 }
