@@ -1,0 +1,93 @@
+{
+  "base_date": "2026-05-01",
+  "source": "공정거래위원회 2026년 공시대상기업집단별 소유지분도 (샘플 시드 - 노트북 소스 추출본으로 교체)",
+  "groups": {
+    "001_SAMSUNG": {
+      "group_name": "삼성",
+      "same_person": "이재용",
+      "initial_tier": 1,
+      "listed_companies": [
+        {
+          "ticker": "028260",
+          "name": "삼성물산",
+          "role": "사실상 지주·정점",
+          "owner_stake_pct": 21.8,
+          "is_diamond_20": false
+        },
+        {
+          "ticker": "032830",
+          "name": "삼성생명",
+          "role": "금융 중간지배",
+          "owner_stake_pct": 10.4,
+          "is_diamond_20": false
+        },
+        {
+          "ticker": "005930",
+          "name": "삼성전자",
+          "role": "핵심 사업회사",
+          "owner_stake_pct": 1.5,
+          "is_diamond_20": false
+        },
+        {
+          "ticker": "207940",
+          "name": "삼성바이오로직스",
+          "role": "자회사",
+          "owner_stake_pct": 0.0,
+          "is_diamond_20": false
+        }
+      ],
+      "edges": [
+        {
+          "from": "028260",
+          "to": "032830",
+          "stake_pct": 19.3
+        },
+        {
+          "from": "028260",
+          "to": "207940",
+          "stake_pct": 43.1
+        },
+        {
+          "from": "032830",
+          "to": "005930",
+          "stake_pct": 7.5
+        }
+      ]
+    },
+    "002_SK": {
+      "group_name": "SK",
+      "same_person": "최태원",
+      "initial_tier": 2,
+      "listed_companies": [
+        {
+          "ticker": "034730",
+          "name": "SK",
+          "role": "지주회사",
+          "owner_stake_pct": 17.7,
+          "is_diamond_20": false
+        },
+        {
+          "ticker": "096770",
+          "name": "SK이노베이션",
+          "role": "중간지주",
+          "owner_stake_pct": 0.0,
+          "is_diamond_20": false
+        },
+        {
+          "ticker": "000660",
+          "name": "SK하이닉스",
+          "role": "핵심 사업회사",
+          "owner_stake_pct": 0.0,
+          "is_diamond_20": false
+        }
+      ],
+      "edges": [
+        {
+          "from": "034730",
+          "to": "096770",
+          "stake_pct": 55.9
+        }
+      ]
+    }
+  }
+}
