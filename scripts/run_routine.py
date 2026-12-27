@@ -55,7 +55,7 @@ TIER_LABELS = {
 }
 
 SESSION = requests.Session()
-SESSION.headers.update({"User-Agent": "Mozilla/5.0 (compatible; KRGovernanceTracker/2.2)"})
+SESSION.headers.update({"User-Agent": "Mozilla/5.0 (compatible; KRGovernanceTracker/2.3)"})
 
 
 # ==============================================================================
@@ -517,10 +517,11 @@ def run(mode: str = "close", dry_run: bool = False) -> Dict[str, Any]:
             STATE_PATH,
             {"updated_at": NOW_KST, "mode": mode, "cluster_tiers": cluster_tiers},
         )
-        with open(out_html, "w", encoding="utf-8") as f:
-            f.write(html_report)
-        print(f"[OK] 리포트 생성: {out_html} | {subject}")
         send_email(subject, html_report)
+
+    with open(out_html, "w", encoding="utf-8") as f:
+        f.write(html_report)
+    print(f"[OK] 리포트 생성: {out_html} | {subject}")
 
     return {
         "mode": mode,
